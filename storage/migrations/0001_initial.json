@@ -1,0 +1,127 @@
+{
+  "version": 1,
+  "operations": [
+    {
+      "op": "create_table",
+      "table": "games",
+      "fields": [
+        {
+          "name": "id",
+          "type": "string"
+        },
+        {
+          "name": "wallet",
+          "type": "string"
+        },
+        {
+          "name": "name",
+          "type": "string"
+        },
+        {
+          "name": "buy_in_max",
+          "type": "integer"
+        },
+        {
+          "name": "odds",
+          "type": "integer"
+        },
+        {
+          "name": "haircut",
+          "type": "integer"
+        },
+        {
+          "name": "closing_date",
+          "type": "integer"
+        },
+        {
+          "name": "created_at",
+          "type": "integer"
+        },
+        {
+          "name": "mempool",
+          "type": "string"
+        },
+        {
+          "name": "block_hash",
+          "type": "string"
+        },
+        {
+          "name": "support",
+          "type": "string"
+        },
+        {
+          "name": "completed",
+          "type": "boolean"
+        }
+      ]
+    },
+    {
+      "op": "create_table",
+      "table": "tickets",
+      "fields": [
+        {
+          "name": "id",
+          "type": "string"
+        },
+        {
+          "name": "game",
+          "type": "string"
+        },
+        {
+          "name": "address",
+          "type": "string"
+        },
+        {
+          "name": "buy_in",
+          "type": "integer"
+        },
+        {
+          "name": "block_number",
+          "type": "integer"
+        },
+        {
+          "name": "paid",
+          "type": "boolean"
+        },
+        {
+          "name": "failed",
+          "type": "boolean"
+        },
+        {
+          "name": "late",
+          "type": "boolean"
+        },
+        {
+          "name": "payout",
+          "type": "string"
+        }
+      ]
+    },
+    {
+      "op": "create_index",
+      "table": "tickets",
+      "name": "tickets_source",
+      "field": "game"
+    },
+    {
+      "op": "create_table",
+      "table": "outgoing",
+      "fields": [
+        {
+          "name": "id",
+          "type": "string"
+        },
+        {
+          "name": "game",
+          "type": "string"
+        }
+      ]
+    },
+    {
+      "op": "create_index",
+      "table": "outgoing",
+      "name": "outgoing_source",
+      "field": "game"
+    }
+  ]
+}

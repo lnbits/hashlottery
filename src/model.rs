@@ -1,0 +1,206 @@
+use crate::Result;
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+
+pub const EXPLORER: &str = "https://mempool.space";
+#[derive(Serialize, Deserialize)]
+pub struct Create {
+    pub wallet: String,
+    pub name: String,
+    pub buy_in_max: u64,
+    pub closing_date: u64,
+    pub haircut: u8,
+    pub odds: u64,
+    pub mempool: String,
+}
+impl Create {
+    pub fn validate(&self, wallets: &[Value], now: u64) -> Result<()> {
+        if !wallets.iter().any(|w| w["value"] == self.wallet) {
+            return Err("Select an owned Lightning wallet.");
+        }
+        if self.name.trim().is_empty() || self.name.len() > 128 {
+            return Err("Provide a game name of at most 128 bytes.");
+        }
+        if self.closing_date <= now.saturating_add(1800) || self.closing_date > 253402300799 {
+            return Err("Schedule the game more than 30 minutes ahead.");
+        }
+        if self.mempool != EXPLORER {
+            return Err("Custom block explorers require additional host support.");
+        }
+        self.prize_msat(self.buy_in_max)?;
+        Ok(())
+    }
+    pub fn prize_msat(&self, buy_in: u64) -> Result<u64> {
+        if self.haircut > 50
+            || !(1..=10_000_000).contains(&self.odds)
+            || buy_in == 0
+            || buy_in > self.buy_in_max
+        {
+            return Err("Check buy-in, haircut and odds.");
+        }
+        let gross = buy_in
+            .checked_mul(self.odds)
+            .filter(|n| *n <= 2_100_000_000_000_000)
+            .ok_or("Prize exceeds safe limits.")?;
+        Ok(gross * (100 - u64::from(self.haircut)) * 10)
+    }
+    pub fn tribute_msat(&self) -> u64 {
+        // Preserve Numberlottery's calculation from the fee percentage.
+        u64::from(self.haircut) * 2 / 100 * 1000
+    }
+}
+
+#[derive(Serialize, Deserialize)]
+pub struct Game {
+    pub id: String,
+    #[serde(flatten)]
+    pub config: Create,
+    pub created_at: u64,
+    pub completed: bool,
+    pub block_hash: String,
+    pub support: String,
+}
+impl Game {
+    pub fn number(&self) -> Result<u64> {
+        winning_number(&self.block_hash, self.config.odds)
+    }
+    pub fn closing(&self, now: u64) -> bool {
+        self.completed || now.saturating_add(1800) >= self.config.closing_date
+    }
+    pub fn public(&self, now: u64) -> Result<Value> {
+        let number = if self.block_hash.is_empty() {
+            None
+        } else {
+            Some(self.number()?)
+        };
+        Ok(
+            json!({"id":self.id,"name":self.config.name,"buy_in_max":self.config.buy_in_max,"odds":self.config.odds,"haircut":self.config.haircut,"closing_date":self.config.closing_date,"closing":self.closing(now),"completed":self.completed,"block_hash":self.block_hash,"block_number":number}),
+        )
+    }
+    pub fn validate_bet(&self, now: u64, guess: u64, buy_in: u64) -> Result<u64> {
+        if self.closing(now) {
+            return Err("No more entries during the last 30 minutes.");
+        }
+        if guess >= self.config.odds {
+            return Err("Number outside the allowed range.");
+        }
+        self.config.prize_msat(buy_in)
+    }
+}
+
+pub fn winning_number(hash: &str, odds: u64) -> Result<u64> {
+    if hash.len() != 64
+        || !hash.bytes().all(|b| b.is_ascii_hexdigit())
+        || !(1..=10_000_000).contains(&odds)
+    {
+        return Err("Invalid block or odds.");
+    }
+    u64::from_str_radix(&hash[58..], 16)
+        .map(|n| n % odds)
+        .map_err(|_| "Invalid block hash.")
+}
+
+#[derive(Serialize, Deserialize)]
+pub struct Ticket {
+    pub id: String,
+    pub game: String,
+    pub address: String,
+    pub buy_in: u64,
+    pub block_number: u64,
+    pub paid: bool,
+    pub failed: bool,
+    pub late: bool,
+    pub payout: String,
+}
+impl Ticket {
+    pub fn update(
+        &mut self,
+        paid: bool,
+        pending: bool,
+        failed: bool,
+        msat: i64,
+        late: bool,
+    ) -> Result<bool> {
+        if self.paid || self.failed || (!paid && pending && !failed) {
+            return Ok(false);
+        }
+        if failed && !pending && !paid {
+            self.failed = true;
+            return Ok(true);
+        }
+        if !paid
+            || pending
+            || failed
+            || msat <= 0
+            || Some(msat as u64) != self.buy_in.checked_mul(1000)
+        {
+            return Err("Inconsistent settlement.");
+        }
+        self.paid = true;
+        // A payment observed after closing cannot select an already known winner.
+        // Preserve the organizer's refund obligation in the player list.
+        self.late = late;
+        Ok(true)
+    }
+    pub fn due(&self, game: &Game) -> Result<u64> {
+        if self.game != game.id {
+            return Err("Unrelated game.");
+        }
+        if !self.paid {
+            return Ok(0);
+        }
+        if self.late {
+            return Ok(self.buy_in * 1000);
+        }
+        if game.block_hash.is_empty() || game.number()? != self.block_number {
+            return Ok(0);
+        }
+        game.config.prize_msat(self.buy_in)
+    }
+}
+#[derive(Serialize, Deserialize, PartialEq, Eq, Clone, Debug)]
+#[serde(rename_all = "snake_case")]
+pub enum Transfer {
+    Ready,
+    Owed,
+    Submitted { hash: String },
+    Paid { hash: String },
+    Failed { hash: String },
+}
+impl Transfer {
+    pub fn confirm(
+        &mut self,
+        hash: &str,
+        success: bool,
+        pending: bool,
+        failed: bool,
+        amount_msat: u64,
+        expected_msat: u64,
+    ) -> Result<()> {
+        let Self::Submitted { hash: original } = self else {
+            return Err("Payout is not awaiting reconciliation.");
+        };
+        if original != hash || expected_msat != amount_msat {
+            return Err("Unrelated payout.");
+        }
+        if success && !pending && !failed {
+            *self = Self::Paid { hash: hash.into() };
+        }
+        if failed && !pending && !success {
+            *self = Self::Failed { hash: hash.into() };
+        }
+        Ok(())
+    }
+}
+
+impl Transfer {
+    pub fn restore(value: &str) -> Result<Self> {
+        serde_json::from_str(value).map_err(|_| "Invalid payout state.")
+    }
+    pub fn store(&self) -> String {
+        json!(self).to_string()
+    }
+    pub fn paid(&self) -> bool {
+        matches!(self, Self::Paid { .. })
+    }
+}

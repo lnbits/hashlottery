@@ -1,0 +1,250 @@
+{
+  "id": "hashlottery",
+  "name": "Hash Lottery",
+  "short_description": "Guess a number derived from a Bitcoin block and pay with Lightning.",
+  "tile": "/ext-assets/hashlottery/assets/icon.png",
+  "version": "0.1.0",
+  "min_lnbits_version": "1.7.1",
+  "extension_type": "wasm",
+  "contributors": [
+    {
+      "name": "arcbtc",
+      "uri": "https://github.com/arcbtc",
+      "role": "Contributor"
+    }
+  ],
+  "license": "MIT",
+  "wasm": {
+    "module": "wasm/hashlottery.wasm",
+    "wit": "wasm/hashlottery.wit",
+    "world": "hashlottery",
+    "exports": [
+      {
+        "name": "list-wallets",
+        "visibility": "authenticated",
+        "sync": true
+      },
+      {
+        "name": "games",
+        "visibility": "authenticated",
+        "sync": true
+      },
+      {
+        "name": "create-game",
+        "visibility": "authenticated",
+        "sync": true
+      },
+      {
+        "name": "delete-game",
+        "visibility": "authenticated",
+        "sync": true
+      },
+      {
+        "name": "reconcile",
+        "visibility": "authenticated",
+        "sync": true
+      },
+      {
+        "name": "players",
+        "visibility": "authenticated",
+        "sync": true
+      },
+      {
+        "name": "display",
+        "visibility": "public",
+        "sync": true
+      },
+      {
+        "name": "join",
+        "visibility": "public",
+        "sync": true
+      },
+      {
+        "name": "check",
+        "visibility": "public",
+        "sync": true
+      },
+      {
+        "name": "record-payment",
+        "visibility": "event",
+        "sync": true
+      },
+      {
+        "name": "draw",
+        "visibility": "event",
+        "sync": true
+      }
+    ]
+  },
+  "events": {
+    "onInvoicePaid": "record-payment"
+  },
+  "ui_routes": [
+    {
+      "path": "/hashlottery",
+      "auth": "user",
+      "entrypoint": "ui/index.html"
+    },
+    {
+      "path": "/hashlottery/{game}",
+      "auth": "public",
+      "entrypoint": "ui/index.html",
+      "path_params": {
+        "game": "game"
+      }
+    }
+  ],
+  "api_routes": [
+    {
+      "method": "GET",
+      "path": "/wallets",
+      "export": "list-wallets",
+      "auth": "user"
+    },
+    {
+      "method": "GET",
+      "path": "/games",
+      "export": "games",
+      "auth": "user"
+    },
+    {
+      "method": "POST",
+      "path": "/games",
+      "export": "create-game",
+      "auth": "user"
+    },
+    {
+      "method": "DELETE",
+      "path": "/games/{game}",
+      "export": "delete-game",
+      "auth": "user",
+      "path_params": {
+        "game": "game"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/games/{game}/{ticket}/reconcile",
+      "export": "reconcile",
+      "auth": "user",
+      "path_params": {
+        "game": "game",
+        "ticket": "ticket"
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/games/{game}/players",
+      "export": "players",
+      "auth": "user",
+      "path_params": {
+        "game": "game"
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/games/{game}",
+      "export": "display",
+      "auth": "public",
+      "path_params": {
+        "game": "game"
+      },
+      "ownerContext": {
+        "table": "games",
+        "idParam": "game"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/join",
+      "export": "join",
+      "auth": "public",
+      "ownerContext": {
+        "table": "games",
+        "idParam": "game"
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/status/{game}/{hash}",
+      "export": "check",
+      "auth": "public",
+      "path_params": {
+        "game": "game",
+        "hash": "hash"
+      },
+      "ownerContext": {
+        "table": "games",
+        "idParam": "game"
+      }
+    }
+  ],
+  "permissions": [
+    {
+      "id": "ext.storage.read",
+      "description": "Read games, tickets and payout records."
+    },
+    {
+      "id": "ext.storage.write",
+      "description": "Record games, purchases, block hashes and payout decisions."
+    },
+    {
+      "id": "wallet.list",
+      "description": "Select an owned Lightning wallet."
+    },
+    {
+      "id": "utils.basic",
+      "description": "Validate invoice amounts and hashes."
+    },
+    {
+      "id": "wallet.create_invoice_public",
+      "description": "Create buy-in invoices for the selected game.",
+      "policies": [
+        {
+          "table": "games",
+          "wallet_field": "wallet"
+        }
+      ]
+    },
+    {
+      "id": "wallet.invoice_status",
+      "description": "Verify each buy-in before adding the player."
+    },
+    {
+      "id": "wallet.pay_invoice",
+      "description": "Resolve Lightning addresses before issuing a buy-in invoice."
+    },
+    {
+      "id": "wallet.pay_invoice_background",
+      "description": "Pay winners and the original support tribute under an explicit wallet grant."
+    },
+    {
+      "id": "wallet.payments.refresh",
+      "description": "Allow the owner to reconcile a pending payout."
+    },
+    {
+      "id": "http.request",
+      "description": "Fetch Bitcoin block hashes from the approved explorer.",
+      "policies": [
+        {
+          "host": "https://mempool.space"
+        }
+      ]
+    },
+    {
+      "id": "scheduler.user",
+      "description": "Close games and pay winners once a minute.",
+      "policies": [
+        {
+          "handler": "draw",
+          "cron_expression": "* * * * *",
+          "timezone": "UTC",
+          "max_jobs_per_user": 1
+        }
+      ]
+    }
+  ],
+  "tags": [
+    "gambling"
+  ]
+}
