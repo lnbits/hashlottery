@@ -1,0 +1,29 @@
+body {
+  background: transparent !important;
+}
+#hashlottery {
+  padding: 24px;
+}
+canvas {
+  max-width: 100%;
+  height: auto !important;
+}
+.body--light #hashlottery .q-card {
+  background-color: rgba(255, 255, 255, 0.88) !important;
+}
+@media (max-width: 599px) {
+  #hashlottery {
+    padding: 24px 16px;
+  }
+}
+
+.fixed-center {
+  top: calc(50% - 23px);
+  max-height: calc(100vh - 48px);
+  overflow: auto;
+}
+@media (max-width: 360px) {
+  .fixed-center {
+    padding: 22px;
+  }
+}

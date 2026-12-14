@@ -1,0 +1,170 @@
+<q-card
+  class="fixed-center q-pa-xl"
+  :style="{ width: $q.screen.lt.sm ? '100%' : '600px' }"
+>
+  <q-card-section class="q-pa-none" v-if="!numbers.completed">
+    <center>
+      <h3 class="q-my-none q-mb-xl"><span v-text="numbers.name"></span></h3>
+    </center>
+    <div class="row justify-center q-gutter-md">
+      <div class="col-auto">
+        <q-badge outline size="xl" color="secondary">
+          <div class="text-subtitle1">
+            Closing date: <span v-text="numbers.closing_date"></span>
+          </div>
+        </q-badge>
+      </div>
+      <div class="col-auto">
+        <q-badge outline size="xl" color="secondary">
+          <div class="text-subtitle1">
+            Max Buy In: <span v-text="numbers.buy_in_max"></span> sats
+          </div>
+        </q-badge>
+      </div>
+      <div class="col-auto">
+        <q-badge outline size="xl" color="secondary">
+          <div class="text-subtitle1">
+            Fee: <span v-text="numbers.haircut"></span> %
+          </div>
+        </q-badge>
+      </div>
+      <div class="col-auto">
+        <q-badge outline size="xl" color="secondary">
+          <div class="text-subtitle1">
+            Odds: <span v-text="numbers.odds"></span>-1
+          </div>
+        </q-badge>
+      </div>
+      <div class="col-auto">
+        <q-badge @click="algorithm = true" outline size="xl" color="secondary">
+          <div class="text-subtitle1 cursor-pointer">Block hash algorithm</div>
+        </q-badge>
+      </div>
+    </div>
+
+    <div @keydown.enter.prevent="joinGame" class="q-gutter-md">
+      <center v-if="closing" class="q-pt-lg">
+        <q-badge outline size="xl" color="white">
+          <div class="text-subtitle1">
+            Game Closing within 30mins, no more bets!
+          </div>
+        </q-badge>
+      </center>
+      <div v-else class="row justify-center q-gutter-md">
+        <div class="col-2">
+          <q-input
+            label="Bet amount"
+            type="number"
+            v-model.number="amount"
+            required
+            ><q-tooltip>amount sats to bet</q-tooltip></q-input
+          >
+        </div>
+        <div class="col-2">
+          <q-input label="Number" v-model.number="number" type="number" required
+            ><q-tooltip
+              >number to bet on (between 0 and
+              <span v-text="numbers.odds - 1"></span>)</q-tooltip
+            ></q-input
+          >
+        </div>
+        <div class="col-6">
+          <q-input
+            label="Your LNadress"
+            type="text"
+            v-model="lnaddress"
+            required
+            ><q-tooltip>your lightning address</q-tooltip></q-input
+          >
+        </div>
+      </div>
+      <q-btn
+        outline
+        class="q-mt-lg"
+        :disable="closing"
+        :loading="saving"
+        type="button"
+        @click="joinGame"
+        >Join numbers game</q-btn
+      >
+      <q-btn
+        class="q-ml-lg q-mt-md"
+        unelevated
+        dense
+        size="col-md-5"
+        icon="link"
+        :color="($q.dark.isActive) ? 'grey-7' : 'grey-5'"
+        @click="copyText"
+        ><q-tooltip>Copy numbers link</q-tooltip></q-btn
+      >
+      <q-btn
+        class="q-ml-lg q-mt-md"
+        unelevated
+        dense
+        size="col-md-5"
+        icon="help"
+        :color="($q.dark.isActive) ? 'grey-7' : 'grey-5'"
+        ><q-tooltip
+          >This is a provably fair numbers game. <br /><br />Instead of the
+          number oracle being sourced from something like a newspaper it uses
+          bitcoin blocks. <br />Pick your number, the amount of sats to bet and
+          your LNaddress and pay the invoice to join. <br />On the closing date
+          the last block hash will be used to determine the winning number.
+          <br />(minus the registration fee)</q-tooltip
+        ></q-btn
+      >
+    </div>
+  </q-card-section>
+
+  <q-card-section v-else class="q-pa-none">
+    <center>
+      <h2 class="q-my-none">Game Complete</h2>
+      <h4 class="q-my-none">
+        Winning Number:<span v-text="numbers.block_number"></span>
+      </h4>
+      <strong class="q-my-none">
+        Block:<span v-text="numbers.block_hash"></span>
+      </strong>
+      <q-icon color="teal" name="check" size="30em"></q-icon>
+    </center>
+  </q-card-section>
+</q-card>
+
+<q-dialog v-model="qr.show" @hide="unsubscribe" position="top">
+  <q-card class="q-pa-lg q-pt-xl lnbits__dialog-card">
+    <center><p>Pay this invoice to join the game</p></center>
+    <q-responsive :ratio="1" class="q-mx-xl q-mb-xl">
+      <qrcode-vue
+        :value="qr.payment_request"
+        :size="360"
+        :margin="3"
+        class="rounded-borders"
+      ></qrcode-vue>
+    </q-responsive>
+    <div class="row q-mt-md">
+      <q-btn v-close-popup flat color="grey" class="q-mr-auto">Close</q-btn>
+    </div>
+  </q-card>
+</q-dialog>
+
+<q-dialog v-model="algorithm" position="top">
+  <q-card class="q-pa-lg q-pt-xl lnbits__dialog-card">
+    <code>
+      block_hash = (from last block
+      <span v-text="numbers.closing_date"></span>)<br />
+      tail_hex = block_hash[-6:] <br />
+      tail_decimal = int(tail_hex, 16)<br />
+      block_number = tail_decimal % <span v-text="numbers.odds"></span> (odds
+      being <span v-text="numbers.odds"></span>-1)<br />
+    </code>
+  </q-card>
+</q-dialog>
+
+<q-dialog v-model="paymentTick" position="top">
+  <q-icon
+    name="check"
+    transition-show="fade"
+    class="text-light-green"
+    size="min(90vw, 40em)"
+  ></q-icon>
+</q-dialog>
