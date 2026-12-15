@@ -4,7 +4,14 @@ import {randomUUID} from 'node:crypto'
 import {createRequire} from 'node:module'
 const {BASE_URL: base, ADMIN_TOKEN: owner, LNBITS_CORE_PATH: core} = process.env
 assert.ok(base.startsWith('http://127.0.0.1:'))
-async function http(path, method = 'GET', body, token = owner, key = null) {
+async function http(
+  path,
+  method = 'GET',
+  body,
+  token = owner,
+  key = null,
+  retries = 5
+) {
   const res = await fetch(base + path, {
     method,
     headers: {
@@ -14,6 +21,19 @@ async function http(path, method = 'GET', body, token = owner, key = null) {
     },
     body: JSON.stringify(body)
   })
+  // Four games can occupy all of the host's default slots on a minute tick.
+  // Retry only a read rejected before the guest ran, never a payment or write.
+  if (
+    method === 'GET' &&
+    path.startsWith(endpoint + '/games/') &&
+    res.status === 400 &&
+    retries > 0 &&
+    (await res.json()).detail ===
+      "WASM extension 'hashlottery' has too many active invocations."
+  ) {
+    await new Promise(resolve => setTimeout(resolve, 1000))
+    return http(path, method, body, token, key, retries - 1)
+  }
   assert.ok(res.ok, method + ' ' + path + ' ' + res.status)
   return res.json()
 }
