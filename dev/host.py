@@ -99,6 +99,16 @@ async def run_tests(base):
         for action in ("deactivate", "activate", "enable"):
             result = await api.put(f"{endpoint}/{action}")
             assert result.raise_for_status().json()["success"], action
+        # Extend only the administrator grant. The packaged permissions keep
+        # mempool.space as the sole default, without a wildcard.
+        grants = release["permissions"]
+        web = next(p for p in grants if p["id"] == "http.request")
+        assert web["policies"] == [{"host": "https://mempool.space"}]
+        assert not web.get("allow_any_https")
+        web["policies"].append({"host": "https://explorer.example.org:8443"})
+        saved = (await api.put(endpoint + "/permissions", json={"permissions": grants})).raise_for_status().json()
+        approved = next(p for p in saved["extension_permissions"] if p["id"] == "http.request")
+        assert approved["policies"] == web["policies"] and not approved.get("allow_any_https")
         print("Verified installation, permissions and reactivation", EXT, flush=True)
         if ORIGINAL:
             original = (await api.get(manager + "/numberlottery/releases")).raise_for_status().json()[0]
@@ -110,14 +120,22 @@ async def run_tests(base):
         from lnbits.core.services import lnurl
         from lnbits.core.services.payments import create_invoice
         beneficiary = (await api.post("/api/v1/wallet", json={"name":"Test beneficiary"})).raise_for_status().json()
+        prize_quotes = []
         async def lnurl_json(url, *, params=None, **_):
             metadata = '[["text/plain","Test prize"]]'
             if "/.well-known/lnurlp/" in url:
                 return dict(tag="payRequest", callback="https://example.org/cb",
                             minSendable=1000, maxSendable=1000000000, metadata=metadata)
             assert url == "https://example.org/cb"
+            # Test a repeated LNURL quote across two winners. The duplicate
+            # must leave the second claim ready for the next scheduler tick.
+            if params["amount"] == 95000 and len(prize_quotes) == 1:
+                prize_quotes.append(prize_quotes[0])
+                return {"pr": prize_quotes[0], "routes":[]}
             payment = await create_invoice(wallet_id=beneficiary["id"],
                 amount=params["amount"] // 1000, memo="Test payout", unhashed_description=metadata.encode())
+            if params["amount"] == 95000:
+                prize_quotes.append(payment.bolt11)
             return {"pr": payment.bolt11, "routes":[]}
         lnurl._request_lnurl_json = lnurl_json
         # Advance only the guest clock. The real scheduler still runs each minute.
@@ -134,8 +152,17 @@ async def run_tests(base):
         async def explorer(*args, **kwargs):
             @asynccontextmanager
             async def stream(method, url, **kwargs):
-                assert method == "GET" and url == "https://mempool.space/api/blocks"
-                yield httpx.Response(200, json=[{"id": "0"*63+"c", "timestamp": int(time.time())}])
+                assert method == "GET"
+                blocks = {
+                    "https://mempool.space/api/blocks": "0"*63+"c",
+                    "https://explorer.example.org:8443/bitcoin/api/blocks": "0"*63+"d",
+                    "https://explorer.example.org:8443/malformed/api/blocks": "bogus",
+                }
+                # A subsequent fetch after the first prize would choose a
+                # different winner. A resumed draw must use its recorded block.
+                if prize_quotes and url.endswith("/bitcoin/api/blocks"):
+                    blocks[url] = "0"*63+"e"
+                yield httpx.Response(200, json=[{"id": blocks[url], "timestamp": int(time.time())}])
             yield SimpleNamespace(stream=stream)
 
         http.SafeHttpClient = explorer
@@ -146,6 +173,8 @@ async def run_tests(base):
         )
         if await process.wait():
             raise RuntimeError("Integration or Playwright test failed")
+        assert len(prize_quotes) == 3 and prize_quotes[0] == prize_quotes[1] != prize_quotes[2]
+        print("PASS replayed payout invoice rejected, draw resumed with original block", flush=True)
 
 
 async def test_server(data):

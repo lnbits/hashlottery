@@ -56,12 +56,13 @@
             label="Bet amount"
             type="number"
             v-model.number="amount"
+            :readonly="saving || qr.show"
             required
             ><q-tooltip>amount sats to bet</q-tooltip></q-input
           >
         </div>
         <div class="col-2">
-          <q-input label="Number" v-model.number="number" type="number" required
+          <q-input label="Number" v-model.number="number" type="number" required :readonly="saving || qr.show"
             ><q-tooltip
               >number to bet on (between 0 and
               <span v-text="numbers.odds - 1"></span>)</q-tooltip
@@ -73,6 +74,7 @@
             label="Your LNadress"
             type="text"
             v-model="lnaddress"
+            :readonly="saving || qr.show"
             required
             ><q-tooltip>your lightning address</q-tooltip></q-input
           >
@@ -130,9 +132,15 @@
   </q-card-section>
 </q-card>
 
-<q-dialog v-model="qr.show" @hide="unsubscribe" position="top">
+<q-dialog v-model="qr.show" @before-hide="unsubscribe" position="top">
   <q-card class="q-pa-lg q-pt-xl lnbits__dialog-card">
-    <center><p>Pay this invoice to join the game</p></center>
+    <center>
+      <p>Pay this invoice to join the game</p>
+      <p class="text-body2">
+        <span v-text="qr.address"></span><br />
+        <span v-text="qr.buy_in"></span> sats · Number <span v-text="qr.block_number"></span>
+      </p>
+    </center>
     <q-responsive :ratio="1" class="q-mx-xl q-mb-xl">
       <qrcode-vue
         :value="qr.payment_request"

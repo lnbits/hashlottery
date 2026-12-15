@@ -106,7 +106,7 @@
               With odds of 10 to one, each player picks a number between 0 and
               9. Winners get ten times their bet minus the fee.
               <br /><br /><strong>Risks</strong><br />
-              The game relies on block data supplied by mempool.space. Provider
+              The game relies on the selected block explorer. Provider
               manipulation or delays could change the result. A very large prize
               could also give miners an incentive to seek a particular hash
               ending.
@@ -299,13 +299,13 @@
           label="mempool.space link"
           :content-inset-level="0.2"
         >
-          <strong
-            >Custom explorers are blocked by the current WASM host.</strong
-          >
+          <strong>Use your own or custom mempool.space link</strong>
           <q-input
             filled
             dense
-            readonly
+            required
+            maxlength="1024"
+            hint="Use an HTTPS explorer approved by your LNbits administrator."
             v-model.trim="formDialogNumbers.data.mempool"
             type="text"
             label="Link *"
@@ -315,7 +315,7 @@
           <q-btn
             unelevated
             color="primary"
-            :disable="formDialogNumbers.data.name == null || formDialogNumbers.data.closing_date == null || formDialogNumbers.data.wallet == null || !formDialogNumbers.data.buy_in_max || !formDialogNumbers.data.odds || formDialogNumbers.data.haircut > 50"
+            :disable="formDialogNumbers.data.name == null || formDialogNumbers.data.closing_date == null || formDialogNumbers.data.wallet == null || !formDialogNumbers.data.buy_in_max || !formDialogNumbers.data.odds || !formDialogNumbers.data.mempool || formDialogNumbers.data.haircut > 50"
             :loading="saving"
             type="button"
             @click="createGame"

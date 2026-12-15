@@ -174,6 +174,8 @@ const admin = {
       if (this.saving) return
       const data = {...this.formDialogNumbers.data}
       data.haircut ??= 0
+      if (!data.mempool?.startsWith('https://'))
+        throw new Error('Enter a public HTTPS explorer URL.')
       data.closing_date = Math.floor(
         new Date(data.closing_date.replace(' ', 'T')).getTime() / 1000
       )
@@ -207,9 +209,7 @@ const admin = {
 
 function game(pool, port) {
   const id = pool.id
-  let timer,
-    refresh,
-    checking = false
+  let timer, refresh
   return {
     render: publicView,
     data() {
@@ -243,7 +243,7 @@ function game(pool, port) {
         this.numbers = format(await call('/games/' + id), 'YYYY-MM-DD HH:mm')
       },
       async joinGame() {
-        if (this.saving) return
+        if (this.saving || this.qr.show || this.closing) return
         this.saving = true
         try {
           const data = await call('/join', 'POST', {
@@ -252,11 +252,11 @@ function game(pool, port) {
             buy_in: this.amount,
             ln_address: this.lnaddress
           })
-          this.qr = {...data, show: true}
+          this.qr = {...data, show: true, checking: false}
           timer = setInterval(this.check, 3000)
           await request({
             action: 'payment.subscribe',
-            subscriptionId: 'ticket',
+            subscriptionId: data.payment_hash,
             paymentHash: data.payment_hash
           })
         } finally {
@@ -273,18 +273,19 @@ function game(pool, port) {
       },
       unsubscribe() {
         clearInterval(timer)
+        if (!this.qr.payment_hash) return
         return request({
           action: 'payment.unsubscribe',
-          subscriptionId: 'ticket'
+          subscriptionId: this.qr.payment_hash
         })
       },
       async check() {
-        if (checking || !this.qr.show) return
-        checking = true
-        const hash = this.qr.payment_hash
+        const ticket = this.qr
+        if (ticket.checking || !ticket.show) return
+        ticket.checking = true
         try {
-          const status = await call('/status/' + id + '/' + hash)
-          if (hash !== this.qr.payment_hash) return
+          const status = await call('/status/' + id + '/' + ticket.payment_hash)
+          if (!ticket.show || ticket !== this.qr) return
           if (status.paid) {
             this.qr.show = false
             this.paymentTick = true
@@ -300,9 +301,9 @@ function game(pool, port) {
             error(new Error('Payment failed or expired.'))
           }
         } catch (e) {
-          error(e)
+          if (ticket.show && ticket === this.qr) error(e)
         } finally {
-          checking = false
+          ticket.checking = false
         }
       },
       async copyText() {

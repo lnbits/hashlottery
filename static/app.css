@@ -4,6 +4,9 @@ body {
 #hashlottery {
   padding: 24px;
 }
+.lnbits__dialog-card {
+  overflow-wrap: anywhere;
+}
 canvas {
   max-width: 100%;
   height: auto !important;

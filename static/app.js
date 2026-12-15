@@ -205,7 +205,7 @@ return function render(_ctx, _cache) {
                         _createElementVNode("br"),
                         _createElementVNode("strong", null, "Risks"),
                         _createElementVNode("br"),
-                        _createTextVNode(" The game relies on block data supplied by mempool.space. Provider manipulation or delays could change the result. A very large prize could also give miners an incentive to seek a particular hash ending. ")
+                        _createTextVNode(" The game relies on the selected block explorer. Provider manipulation or delays could change the result. A very large prize could also give miners an incentive to seek a particular hash ending. ")
                       ], -1 /* CACHED */)
                     ]))]),
                     _: 1 /* STABLE */
@@ -488,11 +488,13 @@ return function render(_ctx, _cache) {
                 "content-inset-level": 0.2
               }, {
                 default: _withCtx(() => [
-                  _cache[8] || (_cache[8] = _createElementVNode("strong", null, "Custom explorers are blocked by the current WASM host.", -1 /* CACHED */)),
+                  _cache[8] || (_cache[8] = _createElementVNode("strong", null, "Use your own or custom mempool.space link", -1 /* CACHED */)),
                   _createVNode(_component_q_input, {
                     filled: "",
                     dense: "",
-                    readonly: "",
+                    required: "",
+                    maxlength: "1024",
+                    hint: "Use an HTTPS explorer approved by your LNbits administrator.",
                     modelValue: _ctx.formDialogNumbers.data.mempool,
                     "onUpdate:modelValue": $event => ((_ctx.formDialogNumbers.data.mempool) = $event),
                     modelModifiers: { trim: true },
@@ -506,7 +508,7 @@ return function render(_ctx, _cache) {
                 _createVNode(_component_q_btn, {
                   unelevated: "",
                   color: "primary",
-                  disable: _ctx.formDialogNumbers.data.name == null || _ctx.formDialogNumbers.data.closing_date == null || _ctx.formDialogNumbers.data.wallet == null || !_ctx.formDialogNumbers.data.buy_in_max || !_ctx.formDialogNumbers.data.odds || _ctx.formDialogNumbers.data.haircut > 50,
+                  disable: _ctx.formDialogNumbers.data.name == null || _ctx.formDialogNumbers.data.closing_date == null || _ctx.formDialogNumbers.data.wallet == null || !_ctx.formDialogNumbers.data.buy_in_max || !_ctx.formDialogNumbers.data.odds || !_ctx.formDialogNumbers.data.mempool || _ctx.formDialogNumbers.data.haircut > 50,
                   loading: _ctx.saving,
                   type: "button",
                   onClick: _ctx.createGame
@@ -571,10 +573,14 @@ const _hoisted_23 = { class: "q-my-none" }
 const _hoisted_24 = ["textContent"]
 const _hoisted_25 = { class: "q-my-none" }
 const _hoisted_26 = ["textContent"]
-const _hoisted_27 = { class: "row q-mt-md" }
+const _hoisted_27 = { class: "text-body2" }
 const _hoisted_28 = ["textContent"]
 const _hoisted_29 = ["textContent"]
 const _hoisted_30 = ["textContent"]
+const _hoisted_31 = { class: "row q-mt-md" }
+const _hoisted_32 = ["textContent"]
+const _hoisted_33 = ["textContent"]
+const _hoisted_34 = ["textContent"]
 
 return function render(_ctx, _cache) {
   const _component_center = _resolveComponent("center")
@@ -729,6 +735,7 @@ return function render(_ctx, _cache) {
                             modelValue: _ctx.amount,
                             "onUpdate:modelValue": $event => ((_ctx.amount) = $event),
                             modelModifiers: { number: true },
+                            readonly: _ctx.saving || _ctx.qr.show,
                             required: ""
                           }, {
                             default: _withCtx(() => [
@@ -740,7 +747,7 @@ return function render(_ctx, _cache) {
                               })
                             ]),
                             _: 1 /* STABLE */
-                          }, 8 /* PROPS */, ["modelValue", "onUpdate:modelValue"])
+                          }, 8 /* PROPS */, ["modelValue", "onUpdate:modelValue", "readonly"])
                         ]),
                         _createElementVNode("div", _hoisted_20, [
                           _createVNode(_component_q_input, {
@@ -749,7 +756,8 @@ return function render(_ctx, _cache) {
                             "onUpdate:modelValue": $event => ((_ctx.number) = $event),
                             modelModifiers: { number: true },
                             type: "number",
-                            required: ""
+                            required: "",
+                            readonly: _ctx.saving || _ctx.qr.show
                           }, {
                             default: _withCtx(() => [
                               _createVNode(_component_q_tooltip, null, {
@@ -764,7 +772,7 @@ return function render(_ctx, _cache) {
                               })
                             ]),
                             _: 1 /* STABLE */
-                          }, 8 /* PROPS */, ["modelValue", "onUpdate:modelValue"])
+                          }, 8 /* PROPS */, ["modelValue", "onUpdate:modelValue", "readonly"])
                         ]),
                         _createElementVNode("div", _hoisted_22, [
                           _createVNode(_component_q_input, {
@@ -772,6 +780,7 @@ return function render(_ctx, _cache) {
                             type: "text",
                             modelValue: _ctx.lnaddress,
                             "onUpdate:modelValue": $event => ((_ctx.lnaddress) = $event),
+                            readonly: _ctx.saving || _ctx.qr.show,
                             required: ""
                           }, {
                             default: _withCtx(() => [
@@ -783,7 +792,7 @@ return function render(_ctx, _cache) {
                               })
                             ]),
                             _: 1 /* STABLE */
-                          }, 8 /* PROPS */, ["modelValue", "onUpdate:modelValue"])
+                          }, 8 /* PROPS */, ["modelValue", "onUpdate:modelValue", "readonly"])
                         ])
                       ])),
                   _createVNode(_component_q_btn, {
@@ -886,16 +895,29 @@ return function render(_ctx, _cache) {
     _createVNode(_component_q_dialog, {
       modelValue: _ctx.qr.show,
       "onUpdate:modelValue": $event => ((_ctx.qr.show) = $event),
-      onHide: _ctx.unsubscribe,
+      onBeforeHide: _ctx.unsubscribe,
       position: "top"
     }, {
       default: _withCtx(() => [
         _createVNode(_component_q_card, { class: "q-pa-lg q-pt-xl lnbits__dialog-card" }, {
           default: _withCtx(() => [
             _createVNode(_component_center, null, {
-              default: _withCtx(() => [...(_cache[19] || (_cache[19] = [
-                _createElementVNode("p", null, "Pay this invoice to join the game", -1 /* CACHED */)
-              ]))]),
+              default: _withCtx(() => [
+                _cache[21] || (_cache[21] = _createElementVNode("p", null, "Pay this invoice to join the game", -1 /* CACHED */)),
+                _createElementVNode("p", _hoisted_27, [
+                  _createElementVNode("span", {
+                    textContent: _toDisplayString(_ctx.qr.address)
+                  }, null, 8 /* PROPS */, _hoisted_28),
+                  _cache[19] || (_cache[19] = _createElementVNode("br", null, null, -1 /* CACHED */)),
+                  _createElementVNode("span", {
+                    textContent: _toDisplayString(_ctx.qr.buy_in)
+                  }, null, 8 /* PROPS */, _hoisted_29),
+                  _cache[20] || (_cache[20] = _createTextVNode(" sats · Number ", -1 /* CACHED */)),
+                  _createElementVNode("span", {
+                    textContent: _toDisplayString(_ctx.qr.block_number)
+                  }, null, 8 /* PROPS */, _hoisted_30)
+                ])
+              ]),
               _: 1 /* STABLE */
             }),
             _createVNode(_component_q_responsive, {
@@ -912,13 +934,13 @@ return function render(_ctx, _cache) {
               ]),
               _: 1 /* STABLE */
             }),
-            _createElementVNode("div", _hoisted_27, [
+            _createElementVNode("div", _hoisted_31, [
               _withDirectives((_openBlock(), _createBlock(_component_q_btn, {
                 flat: "",
                 color: "grey",
                 class: "q-mr-auto"
               }, {
-                default: _withCtx(() => [...(_cache[20] || (_cache[20] = [
+                default: _withCtx(() => [...(_cache[22] || (_cache[22] = [
                   _createTextVNode("Close", -1 /* CACHED */)
                 ]))]),
                 _: 1 /* STABLE */
@@ -931,7 +953,7 @@ return function render(_ctx, _cache) {
         })
       ]),
       _: 1 /* STABLE */
-    }, 8 /* PROPS */, ["modelValue", "onUpdate:modelValue", "onHide"]),
+    }, 8 /* PROPS */, ["modelValue", "onUpdate:modelValue", "onBeforeHide"]),
     _createVNode(_component_q_dialog, {
       modelValue: _ctx.algorithm,
       "onUpdate:modelValue": $event => ((_ctx.algorithm) = $event),
@@ -941,26 +963,26 @@ return function render(_ctx, _cache) {
         _createVNode(_component_q_card, { class: "q-pa-lg q-pt-xl lnbits__dialog-card" }, {
           default: _withCtx(() => [
             _createElementVNode("code", null, [
-              _cache[21] || (_cache[21] = _createTextVNode(" block_hash = (from last block ", -1 /* CACHED */)),
+              _cache[23] || (_cache[23] = _createTextVNode(" block_hash = (from last block ", -1 /* CACHED */)),
               _createElementVNode("span", {
                 textContent: _toDisplayString(_ctx.numbers.closing_date)
-              }, null, 8 /* PROPS */, _hoisted_28),
-              _cache[22] || (_cache[22] = _createTextVNode(")", -1 /* CACHED */)),
-              _cache[23] || (_cache[23] = _createElementVNode("br", null, null, -1 /* CACHED */)),
-              _cache[24] || (_cache[24] = _createTextVNode(" tail_hex = block_hash[-6:] ", -1 /* CACHED */)),
+              }, null, 8 /* PROPS */, _hoisted_32),
+              _cache[24] || (_cache[24] = _createTextVNode(")", -1 /* CACHED */)),
               _cache[25] || (_cache[25] = _createElementVNode("br", null, null, -1 /* CACHED */)),
-              _cache[26] || (_cache[26] = _createTextVNode(" tail_decimal = int(tail_hex, 16)", -1 /* CACHED */)),
+              _cache[26] || (_cache[26] = _createTextVNode(" tail_hex = block_hash[-6:] ", -1 /* CACHED */)),
               _cache[27] || (_cache[27] = _createElementVNode("br", null, null, -1 /* CACHED */)),
-              _cache[28] || (_cache[28] = _createTextVNode(" block_number = tail_decimal % ", -1 /* CACHED */)),
+              _cache[28] || (_cache[28] = _createTextVNode(" tail_decimal = int(tail_hex, 16)", -1 /* CACHED */)),
+              _cache[29] || (_cache[29] = _createElementVNode("br", null, null, -1 /* CACHED */)),
+              _cache[30] || (_cache[30] = _createTextVNode(" block_number = tail_decimal % ", -1 /* CACHED */)),
               _createElementVNode("span", {
                 textContent: _toDisplayString(_ctx.numbers.odds)
-              }, null, 8 /* PROPS */, _hoisted_29),
-              _cache[29] || (_cache[29] = _createTextVNode(" (odds being ", -1 /* CACHED */)),
+              }, null, 8 /* PROPS */, _hoisted_33),
+              _cache[31] || (_cache[31] = _createTextVNode(" (odds being ", -1 /* CACHED */)),
               _createElementVNode("span", {
                 textContent: _toDisplayString(_ctx.numbers.odds)
-              }, null, 8 /* PROPS */, _hoisted_30),
-              _cache[30] || (_cache[30] = _createTextVNode("-1)", -1 /* CACHED */)),
-              _cache[31] || (_cache[31] = _createElementVNode("br", null, null, -1 /* CACHED */))
+              }, null, 8 /* PROPS */, _hoisted_34),
+              _cache[32] || (_cache[32] = _createTextVNode("-1)", -1 /* CACHED */)),
+              _cache[33] || (_cache[33] = _createElementVNode("br", null, null, -1 /* CACHED */))
             ])
           ]),
           _: 1 /* STABLE */
@@ -1162,6 +1184,8 @@ const admin = {
       if (this.saving) return
       const data = {...this.formDialogNumbers.data}
       data.haircut ??= 0
+      if (!data.mempool?.startsWith('https://'))
+        throw new Error('Enter a public HTTPS explorer URL.')
       data.closing_date = Math.floor(
         new Date(data.closing_date.replace(' ', 'T')).getTime() / 1000
       )
@@ -1195,9 +1219,7 @@ const admin = {
 
 function game(pool, port) {
   const id = pool.id
-  let timer,
-    refresh,
-    checking = false
+  let timer, refresh
   return {
     render: publicView,
     data() {
@@ -1231,7 +1253,7 @@ function game(pool, port) {
         this.numbers = format(await call('/games/' + id), 'YYYY-MM-DD HH:mm')
       },
       async joinGame() {
-        if (this.saving) return
+        if (this.saving || this.qr.show || this.closing) return
         this.saving = true
         try {
           const data = await call('/join', 'POST', {
@@ -1240,11 +1262,11 @@ function game(pool, port) {
             buy_in: this.amount,
             ln_address: this.lnaddress
           })
-          this.qr = {...data, show: true}
+          this.qr = {...data, show: true, checking: false}
           timer = setInterval(this.check, 3000)
           await request({
             action: 'payment.subscribe',
-            subscriptionId: 'ticket',
+            subscriptionId: data.payment_hash,
             paymentHash: data.payment_hash
           })
         } finally {
@@ -1261,18 +1283,19 @@ function game(pool, port) {
       },
       unsubscribe() {
         clearInterval(timer)
+        if (!this.qr.payment_hash) return
         return request({
           action: 'payment.unsubscribe',
-          subscriptionId: 'ticket'
+          subscriptionId: this.qr.payment_hash
         })
       },
       async check() {
-        if (checking || !this.qr.show) return
-        checking = true
-        const hash = this.qr.payment_hash
+        const ticket = this.qr
+        if (ticket.checking || !ticket.show) return
+        ticket.checking = true
         try {
-          const status = await call('/status/' + id + '/' + hash)
-          if (hash !== this.qr.payment_hash) return
+          const status = await call('/status/' + id + '/' + ticket.payment_hash)
+          if (!ticket.show || ticket !== this.qr) return
           if (status.paid) {
             this.qr.show = false
             this.paymentTick = true
@@ -1288,9 +1311,9 @@ function game(pool, port) {
             error(new Error('Payment failed or expired.'))
           }
         } catch (e) {
-          error(e)
+          if (ticket.show && ticket === this.qr) error(e)
         } finally {
-          checking = false
+          ticket.checking = false
         }
       },
       async copyText() {

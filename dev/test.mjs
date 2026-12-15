@@ -49,6 +49,7 @@ const pay = bolt11 =>
   )
 const wallets = await call('/wallets')
 const wallet = wallets.find(w => w.value !== process.env.BENEFICIARY).value
+const explorer = 'https://explorer.example.org:8443/bitcoin'
 const params = {
   wallet,
   name: 'Sunday draw',
@@ -61,7 +62,40 @@ const params = {
 await call('/games', 'POST', params, visitor, false)
 await call('/games', 'POST', {...params, haircut: 51}, owner, false)
 await call('/games', 'POST', {...params, closing_date: 1}, owner, false)
+await call(
+  '/games',
+  'POST',
+  {...params, mempool: 'http://example.org'},
+  owner,
+  false
+)
+await call(
+  '/games',
+  'POST',
+  {...params, mempool: 'https://explorer.example.org:8443/malformed'},
+  owner,
+  false
+)
+const denied = await fetch(base + endpoint + '/games', {
+  method: 'POST',
+  headers: {
+    Authorization: 'Bearer ' + owner,
+    'Content-Type': 'application/json'
+  },
+  body: JSON.stringify({
+    ...params,
+    mempool: 'https://explorer.example.org/bitcoin'
+  })
+})
+assert.ok(
+  denied.status === 403,
+  'A different HTTPS port must be denied, status ' + denied.status
+)
+assert.deepEqual(await call('/games'), [])
 assert.deepEqual(await call('/games', 'GET', undefined, visitor), [])
+console.log(
+  'PASS exact HTTPS grants, wrong port denial and malformed block rejection'
+)
 await http(
   '/api/v1/extension/hashlottery/permissions/background-payment',
   'POST',
@@ -148,6 +182,13 @@ try {
           await form.locator('.q-select').nth(1).click()
           await ui.getByText('10-1', {exact: true}).first().click()
           await form.locator('input[type="number"]').first().fill('100')
+          await form.getByText('mempool.space link', {exact: true}).click()
+          const custom = form.locator('input[type="text"]').last()
+          await custom.waitFor()
+          assert.equal(await custom.inputValue(), params.mempool)
+          await custom.fill(explorer + '/')
+          await page.waitForTimeout(300)
+          await page.screenshot({path: 'dist/' + name + '-explorer.png'})
           await form
             .getByRole('button', {name: 'Create numbers', exact: true})
             .click()
@@ -156,6 +197,7 @@ try {
             row => row.name === 'My draw'
           )
           assert.equal(created.wallet, wallet)
+          assert.equal(created.mempool, explorer)
           await call('/games/' + created.id, 'DELETE')
         }
         await page.goto('about:blank')
@@ -180,6 +222,14 @@ try {
           fullPage: true
         })
         if (!legacy) {
+          const pending = Promise.withResolvers()
+          const release = Promise.withResolvers()
+          const joinURL = base + endpoint + '/join'
+          await page.route(joinURL, async route => {
+            pending.resolve(route.request())
+            await release.promise
+            await route.continue()
+          })
           const received = page.waitForResponse(
             r =>
               r.url() === base + endpoint + '/join' &&
@@ -189,7 +239,24 @@ try {
             ws.url().includes('/api/v1/payments/ws/')
           )
           await ui.getByRole('button', {name: 'Join numbers game'}).click()
+          try {
+            const sent = await Promise.race([
+              pending.promise,
+              received.then(() => null)
+            ])
+            assert.ok(sent)
+            assert.equal(sent.postDataJSON().ln_address, 'player@example.org')
+            for (const field of await ui.locator('input').all()) {
+              assert.equal(await field.isEditable(), false)
+            }
+          } finally {
+            release.resolve()
+          }
           const inv = (await (await received).json()).data
+          await page.unroute(joinURL)
+          await ui.getByText('player@example.org', {exact: true}).waitFor()
+          assert.equal(inv.block_number, 3)
+          assert.equal(inv.buy_in, 100)
           await ui.getByText('Pay this invoice to join the game').waitFor()
           await ui.locator('canvas').first().waitFor()
           assert.ok((await socket).url().endsWith(inv.payment_hash))
@@ -218,15 +285,9 @@ const closingDate = Math.floor(Date.now() / 1000) + 3600
 const draw = await call('/games', 'POST', {
   ...params,
   closing_date: closingDate,
-  name: 'Prize test'
+  name: 'Prize test',
+  mempool: explorer
 })
-await call(
-  '/games',
-  'POST',
-  {...params, mempool: 'https://test.invalid'},
-  owner,
-  false
-)
 await call('/games/' + draw.id, 'DELETE', undefined, visitor, false)
 await call('/games/' + draw.id + '/players', 'GET', undefined, visitor, false)
 const join = {
@@ -238,7 +299,7 @@ const join = {
 await call('/join', 'POST', {...join, block_number: 10}, null, false)
 await call('/join', 'POST', {...join, buy_in: 101}, null, false)
 const invoices = await Promise.all(
-  [2, 2, 4].map(block_number =>
+  [3, 3, 4].map(block_number =>
     call('/join', 'POST', {...join, block_number}, null)
   )
 )
@@ -261,9 +322,10 @@ const over = await call('/games', 'POST', {
   ...params,
   odds: 100,
   name: 'Grant boundary',
+  haircut: 50,
   closing_date: closingDate
 })
-const overBet = {...join, game: over.id, buy_in: 50, block_number: 12}
+const overBet = {...join, game: over.id, buy_in: 100, block_number: 12}
 const first = await call('/join', 'POST', overBet, null)
 const late = await call('/join', 'POST', overBet, null)
 await pay(first.payment_request)
@@ -276,7 +338,7 @@ await call('/join', 'POST', join, null, false)
 writeFileSync(process.env.TEST_CLOCK, '3700')
 await pay(late.payment_request)
 assert.ok((await checkOver(late)).late)
-for (let n = 0; n < 60; n++) {
+for (let n = 0; n < 95; n++) {
   if (
     (await info()).completed &&
     (await call('/games/' + over.id, 'GET', undefined, null)).completed
@@ -286,15 +348,19 @@ for (let n = 0; n < 60; n++) {
 }
 const done = await info()
 assert.equal(done.completed, true)
-assert.equal(done.block_hash, '0'.repeat(63) + 'c')
-assert.equal(done.block_number, 2)
+assert.equal(done.block_hash, '0'.repeat(63) + 'd')
+assert.equal(
+  (await call('/games/' + over.id, 'GET', undefined, null)).block_number,
+  12
+)
+assert.equal(done.block_number, 3)
 const players = await call('/games/' + draw.id + '/players')
 assert.equal(players.filter(t => t.paid).length, 2)
-assert.ok(players.filter(t => t.paid).every(t => t.block_number === 2))
+assert.ok(players.filter(t => t.paid).every(t => t.block_number === 3))
 const beneficiary = (await http('/api/v1/auth')).wallets.find(
   w => w.id === process.env.BENEFICIARY
 )
-assert.equal(beneficiary.balance_msat, 190000)
+assert.equal(beneficiary.balance_msat, 191000)
 await call('/games/' + draw.id, 'DELETE')
 assert.ok(!(await call('/games')).some(row => row.id === draw.id))
 console.log(
@@ -302,8 +368,10 @@ console.log(
 )
 
 const manual = await call('/games/' + over.id + '/players')
-assert.equal(manual.find(row => row.late).owed_msat, 50000)
-assert.equal(manual.find(row => !row.late).owed_msat, 4750000)
+assert.equal(manual.find(row => row.late).owed_msat, 100000)
+assert.equal(manual.find(row => !row.late).owed_msat, 5000000)
 assert.equal(manual.find(row => !row.late).payout, 'owed')
 await call('/games/' + over.id, 'DELETE', undefined, owner, false)
-console.log('PASS denied payout above grant and late payment refund review')
+console.log(
+  'PASS denied payout above grant, original support transfer and late payment refund review'
+)
