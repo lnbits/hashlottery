@@ -34,15 +34,20 @@ interface host {
   refresh-payment: func(request: refresh-payment-request) -> refresh-payment-response;
   pay-invoice: func(request: pay-invoice-request) -> pay-response;
   pay-lnurl: func(request: pay-lnurl-request) -> pay-response;
-  record storage-get-request { table: string, id: string }
+  record transaction { tx-id: string }
+  record transaction-result { ok: bool }
+  storage-start-transaction: func() -> transaction;
+  storage-commit-transaction: func(request: transaction) -> transaction-result;
+  storage-rollback-transaction: func(request: transaction) -> transaction-result;
+  record storage-get-request { table: string, id: string, tx-id: option<string> }
   record storage-get-response { data-json: option<string> }
-  record storage-set-request { table: string, data-json: string }
+  record storage-set-request { table: string, data-json: string, tx-id: option<string> }
   record storage-set-response { ok: bool }
-  record storage-delete-request { table: string, id: string }
+  record storage-delete-request { table: string, id: string, tx-id: option<string> }
   record storage-delete-response { ok: bool }
   record storage-paginated-request {
     table: string, filters-json: string, search: string, search-fields: list<string>,
-    sort-by: string, descending: bool, limit: u32, offset: u32
+    sort-by: string, descending: bool, limit: u32, offset: u32, tx-id: option<string>
   }
   record storage-paginated-response { rows-json: string, total: u64 }
   record invoice-public-request {

@@ -12,16 +12,18 @@ pub fn list_wallets(_: Value) -> Result {
     Ok(json!(wallets()))
 }
 pub fn games(_: Value) -> Result {
-    Ok(json!(list::<Game>("games", json!({}))?))
+    Ok(json!(DB.list::<Game>("games", json!({}))?))
 }
 pub fn display(v: Value) -> Result {
     game(&v)?.public(now())
 }
 pub fn create_game(v: Value) -> Result {
-    let config: Create = parse(v)?;
+    let mut config: Create = parse(v)?;
     let created_at = now();
     config.validate(&wallets(), created_at)?;
-    ensure_job()?;
+    config.mempool = explorer_base(&config.mempool)?.to_owned();
+    // Require a functioning, approved provider before selling any tickets.
+    latest(&config.mempool)?;
     let g = Game {
         id: id("game"),
         config,
@@ -30,7 +32,13 @@ pub fn create_game(v: Value) -> Result {
         block_hash: String::new(),
         support: Transfer::Ready.store(),
     };
-    set("games", &g)?;
+    schedule(&g.id)?;
+    transaction(|tx| {
+        if tx.exists("games", &g.id) {
+            return Err("Duplicate game.");
+        }
+        tx.set("games", &g)
+    })?;
     Ok(json!(g))
 }
 pub fn players(v: Value) -> Result {
@@ -44,28 +52,30 @@ pub fn players(v: Value) -> Result {
     Ok(json!(rows))
 }
 pub fn delete_game(v: Value) -> Result {
-    let g = game(&v)?;
-    let all = tickets(&g.id)?;
-    for t in &all {
-        if !t.failed
-            && (!g.completed
-                || !t.paid
-                || (t.due(&g)? > 0 && !Transfer::restore(&t.payout)?.paid()))
-        {
-            return Err("Resolve tickets and payments before deletion.");
+    transaction(|tx| {
+        let g: Game = tx.get("games", key(&v, "game")?)?;
+        let all = tx.list::<Ticket>("tickets", json!({"game":g.id}))?;
+        for t in &all {
+            if !t.failed
+                && (!g.completed
+                    || !t.paid
+                    || (t.due(&g)? > 0 && !Transfer::restore(&t.payout)?.paid()))
+            {
+                return Err("Resolve tickets and payments before deletion.");
+            }
         }
-    }
-    if !g.block_hash.is_empty()
-        && g.config.tribute_msat() > 0
-        && !Transfer::restore(&g.support)?.paid()
-    {
-        return Err("Unresolved tribute.");
-    }
-    for t in &all {
-        remove("tickets", &t.id)?
-    }
-    remove("games", &g.id)?;
-    Ok(Value::Null)
+        if !g.block_hash.is_empty()
+            && g.config.tribute_msat() > 0
+            && !Transfer::restore(&g.support)?.paid()
+        {
+            return Err("Unresolved tribute.");
+        }
+        for t in &all {
+            tx.remove("tickets", &t.id)?
+        }
+        tx.remove("games", &g.id)?;
+        Ok(Value::Null)
+    })
 }
 
 #[derive(Deserialize)]
@@ -100,9 +110,6 @@ pub fn join(v: Value) -> Result {
         "sat",
         &format!("Numbers {}", g.config.name),
     )?;
-    if exists("tickets", &hash) || exists("outgoing", &hash) {
-        return Err("Duplicate invoice.");
-    }
     let t = Ticket {
         id: hash,
         game: g.id,
@@ -114,19 +121,28 @@ pub fn join(v: Value) -> Result {
         late: false,
         payout: Transfer::Ready.store(),
     };
-    set("tickets", &t)?;
-    Ok(json!({"payment_hash":t.id,"payment_request":pr}))
+    transaction(|tx| {
+        if tx.exists("tickets", &t.id) || tx.exists("outgoing", &t.id) {
+            return Err("Duplicate invoice.");
+        }
+        let current: Game = tx.get("games", &t.game)?;
+        current.validate_bet(now(), t.block_number, t.buy_in)?;
+        tx.set("tickets", &t)
+    })?;
+    Ok(
+        json!({"payment_hash":t.id,"payment_request":pr,"address":t.address,"buy_in":t.buy_in,"block_number":t.block_number}),
+    )
 }
 
 pub fn check(v: Value) -> Result {
     let g = game(&v)?;
-    let mut t: Ticket = get("tickets", key(&v, "hash")?)?;
+    let mut t: Ticket = DB.get("tickets", key(&v, "hash")?)?;
     settle(&g, &mut t)?;
     Ok(json!({"paid":t.paid,"failed":t.failed,"late":t.late}))
 }
 pub fn record_payment(v: Value) -> Result {
-    let mut t: Ticket = get("tickets", key(&v, "paymentHash")?)?;
-    let g: Game = get("games", &t.game)?;
+    let mut t: Ticket = DB.get("tickets", key(&v, "paymentHash")?)?;
+    let g: Game = DB.get("games", &t.game)?;
     if v["extension"] != "hashlottery"
         || v["status"] != "success"
         || v["pending"] != false
@@ -139,68 +155,56 @@ pub fn record_payment(v: Value) -> Result {
     settle(&g, &mut t)?;
     Ok(json!({"paid":t.paid,"late":t.late}))
 }
-pub fn draw(_: Value) -> Result {
-    let mut processed = 0;
-    for mut g in list::<Game>("games", json!({}))?
-        .into_iter()
-        .filter(|g| !g.completed)
-    {
-        let mut rows = tickets(&g.id)?;
-        for t in rows.iter_mut().filter(|t| !t.paid && !t.failed).take(16) {
-            settle(&g, t)?
-        }
-        if now() < g.config.closing_date {
-            continue;
-        }
-        if g.block_hash.is_empty() {
-            g.block_hash = latest()?;
-            g.number()?;
-            // Persist the selected block before any transfer. Resume using this
-            // exact block even when the explorer has a newer response.
-            set("games", &g)?;
-        }
-        let mut ready = 0;
-        let mut unresolved = false;
-        for t in &mut rows {
-            if !t.paid && !t.failed {
-                unresolved = true
-            }
-            let amount = t.due(&g)?;
-            let current = Transfer::restore(&t.payout)?;
-            if amount == 0 || t.late || current != Transfer::Ready {
-                continue;
-            }
-            ready += 1;
-            if ready > 4 {
-                continue;
-            }
-            let recipient = t.address.clone();
-            disburse(&g.id, &g.config.wallet, &recipient, amount, |state| {
-                t.payout = state.store();
-                set("tickets", t)
-            })?;
-        }
-        if ready > 4 || unresolved {
-            continue;
-        }
-        let tribute = g.config.tribute_msat();
-        if tribute > 0 && Transfer::restore(&g.support)? == Transfer::Ready {
-            disburse(
-                &g.id.clone(),
-                &g.config.wallet.clone(),
-                "lnbits@nostr.com",
-                tribute,
-                |state| {
-                    g.support = state.store();
-                    set("games", &g)
-                },
-            )?;
-        }
-        g.completed = true;
-        set("games", &g)?;
-        processed += 1;
+pub fn draw(v: Value) -> Result {
+    let id = key(&v["data"], "game")?;
+    let Some(mut g) = DB.find::<Game>("games", id)?.filter(|g| !g.completed) else {
+        return Ok(json!({"processed":0}));
+    };
+    let mut rows = tickets(id)?;
+    for t in rows.iter_mut().filter(|t| !t.paid && !t.failed).take(16) {
+        settle(&g, t)?;
     }
-    Ok(json!({"processed":processed}))
+    if now() < g.config.closing_date {
+        return Ok(json!({"processed":0}));
+    }
+    if g.block_hash.is_empty() {
+        // Fetch before opening the transaction. Recheck the still-undrawn
+        // game under lock and commit this exact block before any transfer.
+        let block = latest(&g.config.mempool)?;
+        winning_number(&block, g.config.odds)?;
+        transaction(|tx| tx.change("games", id, &mut g, |row| row.block_hash = block))?;
+    }
+    let mut remaining = 4;
+    for t in &mut rows {
+        let amount = t.due(&g)?;
+        if amount == 0 || t.late || Transfer::restore(&t.payout)? != Transfer::Ready {
+            continue;
+        }
+        if remaining == 0 {
+            return Ok(json!({"processed":0}));
+        }
+        remaining -= 1;
+        let recipient = t.address.clone();
+        let ticket_id = t.id.clone();
+        disburse(id, &g.config.wallet, &recipient, amount, |tx, state| {
+            tx.change("tickets", &ticket_id, t, |row| row.payout = state.store())
+        })?;
+    }
+    if rows.iter().any(|t| !t.paid && !t.failed) {
+        return Ok(json!({"processed":0}));
+    }
+    let tribute = g.config.tribute_msat();
+    if tribute > 0 && Transfer::restore(&g.support)? == Transfer::Ready {
+        disburse(
+            id,
+            &g.config.wallet.clone(),
+            "lnbits@nostr.com",
+            tribute,
+            |tx, state| tx.change("games", id, &mut g, |row| row.support = state.store()),
+        )?;
+    }
+    transaction(|tx| tx.change("games", id, &mut g, |row| row.completed = true))?;
+    Ok(json!({"processed":1}))
 }
 
 pub fn reconcile(v: Value) -> Result {
@@ -208,21 +212,21 @@ pub fn reconcile(v: Value) -> Result {
     let ticket = key(&v, "ticket")?;
     if ticket == "support" {
         let amount = g.config.tribute_msat();
-        g.support = refresh(&g.config.wallet, amount, &g.support)?;
-        set("games", &g)?;
+        let next = refresh(&g.config.wallet, amount, &g.support)?;
+        transaction(|tx| tx.change("games", key(&v, "game")?, &mut g, |row| row.support = next))?;
     } else {
-        let mut t: Ticket = get("tickets", ticket)?;
+        let mut t: Ticket = DB.get("tickets", ticket)?;
         let amount = t.due(&g)?;
-        t.payout = refresh(&g.config.wallet, amount, &t.payout)?;
-        set("tickets", &t)?;
+        let next = refresh(&g.config.wallet, amount, &t.payout)?;
+        transaction(|tx| tx.change("tickets", ticket, &mut t, |row| row.payout = next))?;
     }
     players(v)
 }
 
-fn latest() -> Result<String> {
+fn latest(explorer: &str) -> Result<String> {
     let res = wit::http_request(&wit::HttpRequestOptions {
         method: "GET".into(),
-        url: format!("{EXPLORER}/api/blocks"),
+        url: format!("{}/api/blocks", explorer_base(explorer)?),
         headers: vec![],
         body: None,
     });
@@ -240,10 +244,10 @@ fn key<'a>(v: &'a Value, k: &str) -> Result<&'a str> {
         .ok_or("Missing identifier.")
 }
 fn game(v: &Value) -> Result<Game> {
-    get("games", key(v, "game")?)
+    DB.get("games", key(v, "game")?)
 }
 fn tickets(game: &str) -> Result<Vec<Ticket>> {
-    list("tickets", json!({"game":game}))
+    DB.list("tickets", json!({"game":game}))
 }
 fn settle(g: &Game, t: &mut Ticket) -> Result<()> {
     if t.game != g.id {
@@ -251,15 +255,21 @@ fn settle(g: &Game, t: &mut Ticket) -> Result<()> {
     }
     if !t.paid && !t.failed {
         let inv = status(&t.id, &g.id);
-        if t.update(
-            inv.paid,
-            inv.pending,
-            inv.failed,
-            inv.amount_msat,
-            now() >= g.config.closing_date,
-        )? {
-            set("tickets", t)?
+        let late = now() >= g.config.closing_date;
+        if !inv.paid && inv.pending && !inv.failed {
+            return Ok(());
         }
+        transaction(|tx| {
+            let mut row: Ticket = tx.get("tickets", &t.id)?;
+            if row.game != g.id {
+                return Err("Unrelated ticket.");
+            }
+            if row.update(inv.paid, inv.pending, inv.failed, inv.amount_msat, late)? {
+                tx.set("tickets", &row)?;
+            }
+            *t = row;
+            Ok(())
+        })?;
     }
     Ok(())
 }
@@ -269,15 +279,22 @@ fn disburse(
     wallet: &str,
     address: &str,
     amount: u64,
-    mut save: impl FnMut(Transfer) -> Result<()>,
+    mut save: impl FnMut(&Storage, Transfer) -> Result<()>,
 ) -> Result<()> {
     let Ok((pr, hash)) = offer(wallet, address, amount) else {
         // Record an explicit manual obligation if the endpoint or grant fails.
-        return save(Transfer::Owed);
+        return transaction(|tx| save(tx, Transfer::Owed));
     };
-    set("outgoing", &json!({"id":hash,"game":game}))?;
-    let mut stage = Transfer::Submitted { hash };
-    save(stage.clone())?;
+    // Persist the claim and its unique outgoing reference together. A trap
+    // after commit leaves a submitted obligation that only the owner can check.
+    let mut stage = Transfer::Submitted { hash: hash.clone() };
+    transaction(|tx| {
+        if tx.exists("tickets", &hash) || tx.exists("outgoing", &hash) {
+            return Err("Duplicate payment hash.");
+        }
+        tx.set("outgoing", &json!({"id":hash,"game":game}))?;
+        save(tx, stage.clone())
+    })?;
     let result = wit::pay_invoice(&wit::PayInvoiceRequest {
         wallet_id: wallet.into(),
         payment_request: pr,
@@ -294,7 +311,7 @@ fn disburse(
             result.amount_msat,
             amount,
         )?;
-        save(stage)?;
+        transaction(|tx| save(tx, stage))?;
     }
     Ok(())
 }

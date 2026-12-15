@@ -38,7 +38,7 @@ fn game_validation() {
     assert!(g.validate(&wallet, 10).is_ok());
     assert!(g.validate(&[], 10).is_err());
     assert!(g.validate(&wallet, 3200).is_err());
-    g.mempool = "https://invalid.example".into();
+    g.mempool = "http://invalid.example".into();
     assert!(g.validate(&wallet, 100).is_err());
     g.mempool = EXPLORER.into();
     g.haircut = 51;
@@ -121,4 +121,58 @@ fn public_projection() {
     assert_eq!(details["block_number"], 0);
     assert!(details.get("wallet").is_none());
     assert!(details.get("support").is_none());
+}
+
+#[test]
+fn public_https_explorer_with_prefix_and_port() {
+    let custom = "https://explorer.example.org:8443/bitcoin";
+    assert_eq!(explorer_base(&format!("{custom}/")), Ok(custom));
+    assert_eq!(explorer_base(EXPLORER), Ok(EXPLORER));
+    let mut raw = json!(game().config);
+    raw.as_object_mut().unwrap().remove("mempool");
+    assert_eq!(parse::<Create>(raw).unwrap().mempool, EXPLORER);
+}
+
+#[test]
+fn invalid_explorer_addresses_are_rejected_before_fetching() {
+    for input in [
+        "",
+        "http://example.org",
+        "https://user:pass@example.org",
+        "https://example.org?token=hello",
+        "https://example.org/#key",
+        "https://example.org/%2e%2e",
+        "https://example.org:0",
+        "https://example.org:65536",
+        "https://localhost",
+        "https://127.0.0.1",
+        "https://10.1.1.1",
+        "https://[::1]",
+        "https://example.org/a/../b",
+        "https://example.org//x",
+        "https://sub.localhost",
+        "https://*.example.org",
+        r"https://example.org/\host",
+        "https://example.org/section name",
+    ] {
+        assert!(explorer_base(input).is_err(), "{input}");
+    }
+}
+
+#[test]
+fn resolved_transfer_never_returns_to_ready_after_restart() {
+    for stage in [
+        Transfer::Paid { hash: "h".into() },
+        Transfer::Failed { hash: "h".into() },
+        Transfer::Owed,
+    ] {
+        let mut reloaded = Transfer::restore(&stage.store()).unwrap();
+        assert_eq!(reloaded, stage);
+        assert!(
+            reloaded
+                .confirm("h", true, false, false, 1000, 1000)
+                .is_err()
+        );
+        assert_ne!(reloaded, Transfer::Ready);
+    }
 }

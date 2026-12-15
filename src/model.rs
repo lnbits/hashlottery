@@ -3,7 +3,82 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 pub const EXPLORER: &str = "https://mempool.space";
-#[derive(Serialize, Deserialize)]
+fn default_explorer() -> String {
+    EXPLORER.to_owned()
+}
+
+// Allow a public HTTPS origin with an optional port and path prefix. LNbits
+// checks the exact administrator grant and resolved addresses on each call.
+pub fn explorer_base(input: &str) -> Result<&str> {
+    let invalid =
+        "Enter an approved public HTTPS explorer URL without credentials, queries or fragments.";
+    let base = input.strip_suffix('/').unwrap_or(input);
+    let mut parts = base.strip_prefix("https://").ok_or(invalid)?.split('/');
+    let authority = parts.next().ok_or(invalid)?;
+    if input.len() > 1024
+        || parts.any(|part| {
+            part.is_empty()
+                || matches!(part, "." | "..")
+                || !part
+                    .bytes()
+                    .all(|c| c.is_ascii_alphanumeric() || b"-_.~".contains(&c))
+        })
+    {
+        return Err(invalid);
+    }
+    let (host, port) = match authority.rsplit_once(':') {
+        Some((host, port)) if !authority.ends_with(']') => (host, Some(port)),
+        _ => (authority, None),
+    };
+    if port.is_some_and(|p| {
+        !p.bytes().all(|c| c.is_ascii_digit()) || p.parse::<u16>().unwrap_or(0) == 0
+    }) {
+        return Err(invalid);
+    }
+    if let Some(ip) = host.strip_prefix('[').and_then(|v| v.strip_suffix(']')) {
+        let ip = ip.parse::<std::net::Ipv6Addr>().map_err(|_| invalid)?;
+        if ip.is_loopback()
+            || ip.is_unspecified()
+            || ip.is_unique_local()
+            || ip.is_unicast_link_local()
+            || ip.is_multicast()
+            || ip.to_ipv4_mapped().is_some()
+        {
+            return Err(invalid);
+        }
+    } else if let Ok(ip) = host.parse::<std::net::Ipv4Addr>() {
+        if ip.is_private()
+            || ip.is_loopback()
+            || ip.is_link_local()
+            || ip.is_unspecified()
+            || ip.is_multicast()
+            || ip.is_broadcast()
+        {
+            return Err(invalid);
+        }
+    } else if !host.contains('.')
+        || host.len() > 253
+        || host.to_ascii_lowercase().ends_with(".localhost")
+        || !host
+            .rsplit('.')
+            .next()
+            .is_some_and(|v| v.bytes().any(|b| b.is_ascii_alphabetic()))
+        || host.split('.').any(|label| {
+            label.is_empty()
+                || label.len() > 63
+                || label.starts_with('-')
+                || label.ends_with('-')
+                || !label
+                    .bytes()
+                    .all(|c| c.is_ascii_alphanumeric() || c == b'-')
+        })
+    {
+        return Err(invalid);
+    }
+    Ok(base)
+}
+
+#[derive(Serialize, Deserialize, PartialEq, Eq)]
 pub struct Create {
     pub wallet: String,
     pub name: String,
@@ -11,6 +86,7 @@ pub struct Create {
     pub closing_date: u64,
     pub haircut: u8,
     pub odds: u64,
+    #[serde(default = "default_explorer")]
     pub mempool: String,
 }
 impl Create {
@@ -24,9 +100,7 @@ impl Create {
         if self.closing_date <= now.saturating_add(1800) || self.closing_date > 253402300799 {
             return Err("Schedule the game more than 30 minutes ahead.");
         }
-        if self.mempool != EXPLORER {
-            return Err("Custom block explorers require additional host support.");
-        }
+        explorer_base(&self.mempool)?;
         self.prize_msat(self.buy_in_max)?;
         Ok(())
     }
@@ -50,7 +124,7 @@ impl Create {
     }
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Serialize, Deserialize, PartialEq, Eq)]
 pub struct Game {
     pub id: String,
     #[serde(flatten)]
@@ -100,7 +174,7 @@ pub fn winning_number(hash: &str, odds: u64) -> Result<u64> {
         .map_err(|_| "Invalid block hash.")
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Serialize, Deserialize, PartialEq, Eq)]
 pub struct Ticket {
     pub id: String,
     pub game: String,

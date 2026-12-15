@@ -189,6 +189,10 @@
       "description": "Record games, purchases, block hashes and payout decisions."
     },
     {
+      "id": "ext.storage.transaction",
+      "description": "Commit the draw and reserve each payout with its payment reference before sending."
+    },
+    {
       "id": "wallet.list",
       "description": "Select an owned Lightning wallet."
     },
@@ -233,13 +237,13 @@
     },
     {
       "id": "scheduler.user",
-      "description": "Close games and pay winners once a minute.",
+      "description": "Check each active game once a minute and pay winners at closing.",
       "policies": [
         {
           "handler": "draw",
           "cron_expression": "* * * * *",
           "timezone": "UTC",
-          "max_jobs_per_user": 1
+          "max_jobs_per_user": 10
         }
       ]
     }
