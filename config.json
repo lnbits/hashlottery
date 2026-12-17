@@ -3,8 +3,8 @@
   "name": "Hash Lottery",
   "short_description": "Guess a number derived from a Bitcoin block and pay with Lightning.",
   "tile": "/ext-assets/hashlottery/assets/icon.png",
-  "version": "0.1.0",
-  "min_lnbits_version": "1.7.1",
+  "version": "0.1.1",
+  "min_lnbits_version": "1.8.0-rc1",
   "extension_type": "wasm",
   "contributors": [
     {
