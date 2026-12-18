@@ -53,7 +53,7 @@ interface host {
   record invoice-public-request {
     source-id: string, amount: f64, currency: string, memo: string,
     extra: list<tuple<string,string>>,
-    description-hash: option<string>, unhashed-description: option<string>
+    description-hash: option<string>, unhashed-description: option<string>, expiry: option<u32>
   }
   record invoice-response { payment-hash: string, payment-request: string, checking-id: string }
   record invoice-status-request { payment-hash: string, source-id: string }

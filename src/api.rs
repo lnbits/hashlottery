@@ -109,6 +109,7 @@ pub fn join(v: Value) -> Result {
         bet.buy_in,
         "sat",
         &format!("Numbers {}", g.config.name),
+        g.invoice_expiry(now())?,
     )?;
     let t = Ticket {
         id: hash,
@@ -137,7 +138,7 @@ pub fn join(v: Value) -> Result {
 pub fn check(v: Value) -> Result {
     let g = game(&v)?;
     let mut t: Ticket = DB.get("tickets", key(&v, "hash")?)?;
-    settle(&g, &mut t)?;
+    settle(&g, &mut t, None)?;
     Ok(json!({"paid":t.paid,"failed":t.failed,"late":t.late}))
 }
 pub fn record_payment(v: Value) -> Result {
@@ -152,7 +153,8 @@ pub fn record_payment(v: Value) -> Result {
     {
         return Err("Unrelated payment event.");
     }
-    settle(&g, &mut t)?;
+    let recorded = g.payment_time(&v, &t, now());
+    settle(&g, &mut t, recorded)?;
     Ok(json!({"paid":t.paid,"late":t.late}))
 }
 pub fn draw(v: Value) -> Result {
@@ -162,7 +164,7 @@ pub fn draw(v: Value) -> Result {
     };
     let mut rows = tickets(id)?;
     for t in rows.iter_mut().filter(|t| !t.paid && !t.failed).take(16) {
-        settle(&g, t)?;
+        settle(&g, t, None)?;
     }
     if now() < g.config.closing_date {
         return Ok(json!({"processed":0}));
@@ -174,6 +176,9 @@ pub fn draw(v: Value) -> Result {
         winning_number(&block, g.config.odds)?;
         transaction(|tx| tx.change("games", id, &mut g, |row| row.block_hash = block))?;
     }
+    // A paid event can correct a late flag while the block request is in
+    // flight. Use a fresh view after the outcome is locked.
+    rows = tickets(id)?;
     let mut remaining = 4;
     for t in &mut rows {
         let amount = t.due(&g)?;
@@ -249,29 +254,43 @@ fn game(v: &Value) -> Result<Game> {
 fn tickets(game: &str) -> Result<Vec<Ticket>> {
     DB.list("tickets", json!({"game":game}))
 }
-fn settle(g: &Game, t: &mut Ticket) -> Result<()> {
+fn settle(g: &Game, t: &mut Ticket, recorded: Option<u64>) -> Result<()> {
     if t.game != g.id {
         return Err("Unrelated ticket.");
     }
-    if !t.paid && !t.failed {
-        let inv = status(&t.id, &g.id);
-        let late = now() >= g.config.closing_date;
-        if !inv.paid && inv.pending && !inv.failed {
-            return Ok(());
-        }
-        transaction(|tx| {
-            let mut row: Ticket = tx.get("tickets", &t.id)?;
-            if row.game != g.id {
-                return Err("Unrelated ticket.");
-            }
-            if row.update(inv.paid, inv.pending, inv.failed, inv.amount_msat, late)? {
-                tx.set("tickets", &row)?;
-            }
-            *t = row;
-            Ok(())
-        })?;
+    // A public poll may beat the paid-event queue. Correct a conservative late
+    // classification only before the draw, never after the outcome is known.
+    let timely = recorded.is_some_and(|time| time < g.config.closing_date);
+    if t.failed || (t.paid && !(t.late && timely && g.block_hash.is_empty())) {
+        return Ok(());
     }
-    Ok(())
+    let inv = status(&t.id, &g.id);
+    if !inv.paid && inv.pending && !inv.failed {
+        return Ok(());
+    }
+    let late = recorded.unwrap_or_else(now) >= g.config.closing_date;
+    transaction(|tx| {
+        let mut row: Ticket = tx.get("tickets", &t.id)?;
+        if row.game != g.id {
+            return Err("Unrelated ticket.");
+        }
+        let game: Game = tx.get("games", &g.id)?;
+        let locked = game.completed || !game.block_hash.is_empty();
+        if row.paid && row.late && timely && !locked && row.payout == Transfer::Ready.store() {
+            row.late = false;
+            tx.set("tickets", &row)?;
+        } else if row.update(
+            inv.paid,
+            inv.pending,
+            inv.failed,
+            inv.amount_msat,
+            late || locked,
+        )? {
+            tx.set("tickets", &row)?;
+        }
+        *t = row;
+        Ok(())
+    })
 }
 
 fn disburse(

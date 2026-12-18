@@ -135,6 +135,32 @@ pub struct Game {
     pub support: String,
 }
 impl Game {
+    pub fn invoice_expiry(&self, now: u64) -> Result<u32> {
+        if self.closing(now) {
+            return Err("Entries closed.");
+        }
+        // Never issue an invoice with a lifetime beyond the game's remaining window.
+        Ok((self.config.closing_date - now).min(7 * 24 * 3600) as u32)
+    }
+
+    pub fn payment_time(&self, event: &Value, ticket: &Ticket, observed: u64) -> Option<u64> {
+        // Only use the host's nested settled payment. The invoice creation time
+        // and any timestamps supplied via request metadata are not evidence.
+        let p = &event["payment"];
+        if p["payment_hash"] != ticket.id
+            || p["wallet_id"] != self.config.wallet
+            || p["status"] != "success"
+            || p["amount"] != event["amount"]
+        {
+            return None;
+        }
+        let updated = chrono::DateTime::parse_from_rfc3339(p["updated_at"].as_str()?).ok()?;
+        let seconds = u64::try_from(updated.timestamp()).ok()?;
+        (self.created_at..=observed)
+            .contains(&seconds)
+            .then_some(seconds)
+    }
+
     pub fn number(&self) -> Result<u64> {
         winning_number(&self.block_hash, self.config.odds)
     }

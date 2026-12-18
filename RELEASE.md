@@ -1,3 +1,7 @@
+## Unreleased
+
+Ticket invoices now expire within the draw window, subject to the seven-day LNbits limit. Order of arrival between a status check and the settlement event can be reconciled before the draw locks. Requires [LNbits dev 8cb59c1](https://github.com/lnbits/lnbits/commit/8cb59c1d92a57280687e5729b7a15babe443eef2) with per-invoice expiry.
+
 # Hash Lottery 0.1.1
 
 A Rust WASM migration of [Numberlottery](https://github.com/lnbits/numberlottery) by arcbtc. Create timed games, share public Lightning ticket pages and pay winners based on the selected Bitcoin block hash.
