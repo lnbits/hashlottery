@@ -6,7 +6,7 @@ Run a timed numbers game based on a Bitcoin block hash. Players pick a number an
 
 ## Installation and compatibility
 
-**Requires LNbits 1.8.0-rc1 or later.** Verified against [LNbits core b8e160f74de0118bc2e0e25f7b905000c059d0a8](https://github.com/lnbits/lnbits/commit/b8e160f74de0118bc2e0e25f7b905000c059d0a8). This extension uses core support for transactional draws and configurable HTTPS grants.
+**Unreleased cutoff changes require per-invoice expiry support.** Build from source using the instructions below. The published v0.1.1 package predates these changes. Verified against [LNbits core 8cb59c1d92a57280687e5729b7a15babe443eef2](https://github.com/lnbits/lnbits/commit/8cb59c1d92a57280687e5729b7a15babe443eef2). This extension uses core support for transactional draws and configurable HTTPS grants.
 
 1. Download `hashlottery-0.1.1.zip` and `SHA256SUMS` from the [release](https://github.com/lnbits/hashlottery/releases/tag/v0.1.1). Run `sha256sum -c SHA256SUMS` in the same folder.
 2. Extract the archive in the configured `LNBITS_WASM_EXTENSIONS_PATH` so it contains `hashlottery/config.json`. Restart LNbits. On an instance with a compatible extension registry, you can instead install using **Extensions** and review the permission list during installation.
@@ -28,7 +28,7 @@ Each game has its own user schedule, checked once a minute. The default grant pe
 
 The scheduled handler stores the latest Bitcoin block hash from the configured explorer at its first successful fetch after closing. The last six hexadecimal digits, interpreted as an integer modulo the odds, give the winning number. The provider and timing affect the result. The host cannot independently verify which block was current at a particular instant.
 
-Each winner is owed the stake multiplied by the odds, less the percentage fee. Calculation uses integer millisatoshis. Numberlottery's separate LNbits support amount is the integer part of twice the fee percentage divided by 100, sent to `lnbits@nostr.com` when positive. The original owner view shows unpaid amounts. A payment first confirmed after closing is flagged for manual refund to avoid paying a guess placed after the result was known.
+Each winner is owed the stake multiplied by the odds, less the percentage fee. Calculation uses integer millisatoshis. Numberlottery's separate LNbits support amount is the integer part of twice the fee percentage divided by 100, sent to `lnbits@nostr.com` when positive. The original owner view shows unpaid amounts. Ticket invoice lifetimes are capped at the remaining time until closing or seven days, whichever is shorter. A matching paid event uses the LNbits payment update timestamp. If that evidence is unavailable, the first observed settlement time determines eligibility. Late payments go to manual refund review. A delayed pre-close event can correct a late flag before the draw locks in the block. The core update timestamp can itself lag the network settlement.
 
 The guest records a payout claim and its unique payment hash in one short storage transaction before calling the wallet. A storage rollback cannot undo a Lightning payment. Once a transfer is submitted it cannot be automatically reissued. Use **Check** to refresh a pending payment and inspect the wallet history before any manual settlement. The owner must resolve failed payouts and ambiguous interruptions. Games with unresolved obligations cannot be deleted.
 
@@ -55,7 +55,7 @@ The guest records a payout claim and its unique payment hash in one short storag
 
 ## Development
 
-Use Rust 1.96.1, Node.js 24, Python 3.12 and uv. Set `LNBITS_CORE_PATH` to a clean checkout of the above core commit. Set `LNBITS_REGISTRY_PATH` to a checkout of [lnbits-extensions-wasm](https://github.com/lnbits/lnbits-extensions-wasm/tree/f8fc89e69dd1ee6c6a90f42f33405ddf7cf25687) at f8fc89e69dd1ee6c6a90f42f33405ddf7cf25687. Use absolute paths.
+Use Rust 1.96.1, Node.js 24, Python 3.12 and uv. Set `LNBITS_CORE_PATH` to a clean checkout of the above core commit. Set `LNBITS_REGISTRY_PATH` to a checkout of [lnbits-extensions-wasm](https://github.com/lnbits/lnbits-extensions-wasm/tree/92c5bc97a865140e1fdedfa899c905466f1a76a8) at 92c5bc97a865140e1fdedfa899c905466f1a76a8. Use absolute paths.
 
 ```sh
 rustup toolchain install 1.96.1 --profile minimal --component rustfmt,clippy --target wasm32-wasip2

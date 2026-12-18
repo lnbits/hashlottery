@@ -150,6 +150,7 @@ pub fn invoice(
     amount: u64,
     currency: &str,
     memo: &str,
+    expiry: u32,
 ) -> Result<(String, String, u64)> {
     let inv = wit::create_invoice_public(&wit::InvoicePublicRequest {
         source_id: source.into(),
@@ -159,6 +160,7 @@ pub fn invoice(
         extra: vec![],
         description_hash: None,
         unhashed_description: None,
+        expiry: Some(expiry),
     });
     let request = lightning::Bolt11Request {
         bolt11: inv.payment_request,

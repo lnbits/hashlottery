@@ -138,7 +138,7 @@ async def run_tests(base):
                 prize_quotes.append(payment.bolt11)
             return {"pr": payment.bolt11, "routes":[]}
         lnurl._request_lnurl_json = lnurl_json
-        # Advance only the guest clock. The real scheduler still runs each minute.
+        # Advance the guest and its synthetic payment timestamps together. The scheduler uses real minutes.
         import time
         from contextlib import asynccontextmanager
         from types import SimpleNamespace
@@ -147,6 +147,18 @@ async def run_tests(base):
         clock = Path(os.environ["LNBITS_DATA_FOLDER"]) / "clock"
         clock.write_text("0")
         host.time = SimpleNamespace(time=lambda: time.time() + int(clock.read_text() or "0"))
+
+        from datetime import timedelta
+        from lnbits.core.wasm_ext.wasm import events
+        original_payload = events._wasm_invoice_paid_payload
+
+        def timed_payload(payment):
+            offset = int(clock.read_text() or "0")
+            return original_payload(payment.model_copy(update={
+                "updated_at": payment.updated_at + timedelta(seconds=offset)
+            }))
+
+        events._wasm_invoice_paid_payload = timed_payload
 
         @asynccontextmanager
         async def explorer(*args, **kwargs):

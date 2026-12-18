@@ -176,3 +176,34 @@ fn resolved_transfer_never_returns_to_ready_after_restart() {
         assert_ne!(reloaded, Transfer::Ready);
     }
 }
+
+#[test]
+fn invoice_expiry_tracks_draw_deadline_and_host_limit() {
+    let mut g = game();
+    assert_eq!(g.invoice_expiry(3199), Ok(1801));
+    assert!(g.invoice_expiry(3200).is_err());
+    g.config.closing_date = 900_000;
+    assert_eq!(g.invoice_expiry(0), Ok(604_800));
+}
+
+#[test]
+fn delayed_settlement_uses_matching_event_evidence() {
+    let g = game();
+    let t = ticket();
+    let mut event = json!({"amount":50000,"payment":{"payment_hash":"h","wallet_id":"alice",
+        "status":"success","amount":50000,"updated_at":"1970-01-01T01:23:19.999Z"}});
+    assert_eq!(g.payment_time(&event, &t, 5005), Some(4999));
+    assert_eq!(g.payment_time(&event, &t, 4998), None);
+    event["payment"]["updated_at"] = json!("1970-01-01T01:23:20+00:00");
+    assert_eq!(g.payment_time(&event, &t, 5005), Some(5000));
+    event["payment"]["wallet_id"] = json!("wrong");
+    assert_eq!(g.payment_time(&event, &t, 5005), None);
+    assert_eq!(
+        g.payment_time(
+            &json!({"extra":{"updated_at":"1970-01-01T01:23:19Z"}}),
+            &t,
+            5005
+        ),
+        None
+    );
+}
