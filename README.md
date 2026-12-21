@@ -6,9 +6,9 @@ Run a timed numbers game based on a Bitcoin block hash. Players pick a number an
 
 ## Installation and compatibility
 
-**Unreleased cutoff changes require per-invoice expiry support.** Build from source using the instructions below. The published v0.1.1 package predates these changes. Verified against [LNbits core 8cb59c1d92a57280687e5729b7a15babe443eef2](https://github.com/lnbits/lnbits/commit/8cb59c1d92a57280687e5729b7a15babe443eef2). This extension uses core support for transactional draws and configurable HTTPS grants.
+**Requires LNbits 1.8.0-rc1 with per-invoice expiry support.** Verified against [LNbits core 1e19454393f2f3b8479ec2decd1e1ff636c20ea8](https://github.com/lnbits/lnbits/commit/1e19454393f2f3b8479ec2decd1e1ff636c20ea8). This extension uses core support for transactional draws and configurable HTTPS grants.
 
-1. Download `hashlottery-0.1.1.zip` and `SHA256SUMS` from the [release](https://github.com/lnbits/hashlottery/releases/tag/v0.1.1). Run `sha256sum -c SHA256SUMS` in the same folder.
+1. Download `hashlottery-0.1.2.zip` and `SHA256SUMS` from the [release](https://github.com/lnbits/hashlottery/releases/tag/v0.1.2). Run `sha256sum -c SHA256SUMS` in the same folder.
 2. Extract the archive in the configured `LNBITS_WASM_EXTENSIONS_PATH` so it contains `hashlottery/config.json`. Restart LNbits. On an instance with a compatible extension registry, you can instead install using **Extensions** and review the permission list during installation.
 3. Enable **Hash Lottery** for your user. The initial storage migration creates fresh tables and does not import Python data.
 
